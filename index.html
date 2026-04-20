@@ -1,0 +1,1646 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Explorador 3D del altiplano · Villa Volcán Tours">
+<title>Villa Volcán Tours · Explorador 3D del Altiplano</title>
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<link rel="preconnect" href="https://server.arcgisonline.com">
+<link rel="preconnect" href="https://elevation-tiles-prod.s3.amazonaws.com">
+<style>
+  :root {
+    --magma:    #8E2B20;
+    --magma-2:  #C44A2E;
+    --cobre:    #A85A28;
+    --cobre-2:  #D6843E;
+    --sepia:    #6E4C2A;
+    --papel:    #F4ECDC;
+    --papel-2:  #E8DCC0;
+    --tinta:    #1A110A;
+    --tinta-2:  #2A1C12;
+    --glow:     #FFB347;
+    --glow-2:   #FFD27A;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    width: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    background: var(--tinta);
+    color: var(--papel);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ============ MAP ============ */
+  #map {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .maplibregl-ctrl-attrib {
+    background: rgba(26,17,10,0.6) !important;
+    color: var(--papel-2) !important;
+    font-size: 10px !important;
+  }
+  .maplibregl-ctrl-attrib a {
+    color: var(--cobre-2) !important;
+  }
+  .maplibregl-ctrl-bottom-left { display: none !important; }
+
+  /* ============ LOADER ============ */
+  #loader {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(ellipse at center, #2A1C12 0%, #0A0604 80%);
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+    transition: opacity 1.2s ease, visibility 1.2s ease;
+  }
+  #loader.done {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  #loader img {
+    width: 180px;
+    height: auto;
+    filter: drop-shadow(0 6px 20px rgba(255,180,90,0.35));
+    animation: pulse 2.4s ease-in-out infinite;
+  }
+  #loader h1 {
+    font-family: Georgia, "Times New Roman", serif;
+    font-weight: 400;
+    font-size: 32px;
+    letter-spacing: 0.04em;
+    color: var(--papel);
+  }
+  #loader .sub {
+    color: var(--cobre-2);
+    font-size: 14px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+  #loader .progress {
+    margin-top: 12px;
+    width: 220px;
+    height: 2px;
+    background: rgba(255,210,122,0.15);
+    border-radius: 1px;
+    overflow: hidden;
+  }
+  #loader .progress::after {
+    content: '';
+    display: block;
+    height: 100%;
+    width: 35%;
+    background: linear-gradient(90deg, transparent, var(--cobre-2), transparent);
+    animation: slide 1.6s linear infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(1); filter: drop-shadow(0 6px 20px rgba(255,180,90,0.35)); }
+    50% { transform: scale(1.04); filter: drop-shadow(0 8px 28px rgba(255,180,90,0.55)); }
+  }
+  @keyframes slide {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(385%); }
+  }
+
+  /* ============ PANEL ============ */
+  #panel {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    width: 380px;
+    max-height: calc(100vh - 40px);
+    background: rgba(20,12,6,0.78);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid rgba(255,210,122,0.18);
+    border-radius: 14px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,210,122,0.08);
+    display: flex;
+    flex-direction: column;
+    z-index: 100;
+    overflow: hidden;
+    transition: transform 0.4s ease;
+  }
+  #panel.hidden-panel { transform: translateX(-110%); }
+
+  #panel header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 18px;
+    background: linear-gradient(180deg, rgba(168,90,40,0.18), transparent);
+    border-bottom: 1px solid rgba(255,210,122,0.1);
+  }
+  #panel header img {
+    width: 44px;
+    height: 44px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  #panel header .title {
+    flex: 1;
+    min-width: 0;
+  }
+  #panel header h1 {
+    font-family: Georgia, serif;
+    font-weight: 400;
+    font-size: 17px;
+    color: var(--papel);
+    line-height: 1.15;
+    letter-spacing: 0.01em;
+  }
+  #panel header h1 em {
+    color: var(--cobre-2);
+    font-style: normal;
+    font-weight: 600;
+  }
+  #panel header p {
+    font-size: 11px;
+    color: var(--papel-2);
+    opacity: 0.75;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin-top: 2px;
+  }
+
+  .panel-scroll {
+    overflow-y: auto;
+    flex: 1;
+    padding: 18px;
+  }
+  .panel-scroll::-webkit-scrollbar { width: 6px; }
+  .panel-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255,210,122,0.2);
+    border-radius: 3px;
+  }
+
+  .tour-card h2 {
+    font-family: Georgia, serif;
+    font-weight: 400;
+    font-size: 22px;
+    color: var(--papel);
+    line-height: 1.2;
+    margin-bottom: 10px;
+  }
+  .tour-card .desc {
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--papel-2);
+    margin-bottom: 16px;
+  }
+
+  .stats {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .stats > div {
+    background: rgba(255,210,122,0.06);
+    border: 1px solid rgba(255,210,122,0.12);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .stats strong {
+    display: block;
+    font-size: 14px;
+    color: var(--cobre-2);
+    font-weight: 600;
+    line-height: 1.2;
+  }
+  .stats span {
+    display: block;
+    font-size: 10px;
+    color: var(--papel-2);
+    opacity: 0.7;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-top: 3px;
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .btn {
+    flex: 1;
+    padding: 10px 12px;
+    border: none;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--magma-2), var(--magma));
+    color: var(--papel);
+    box-shadow: 0 4px 14px rgba(196,74,46,0.4);
+  }
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(196,74,46,0.55);
+  }
+  .btn-primary:active { transform: translateY(0); }
+  .btn-secondary {
+    background: rgba(255,210,122,0.08);
+    color: var(--papel-2);
+    border: 1px solid rgba(255,210,122,0.18);
+  }
+  .btn-secondary:hover { background: rgba(255,210,122,0.14); }
+  .btn:disabled { opacity: 0.5; cursor: wait; }
+
+  .pois-section h3 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    color: var(--cobre-2);
+    margin-bottom: 12px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid rgba(255,210,122,0.12);
+  }
+  #poi-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  #poi-list li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: rgba(255,210,122,0.04);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  #poi-list li:hover {
+    background: rgba(168,90,40,0.18);
+    border-color: rgba(255,210,122,0.25);
+    transform: translateX(2px);
+  }
+  #poi-list li.active {
+    background: rgba(196,74,46,0.22);
+    border-color: var(--cobre-2);
+  }
+  #poi-list .num {
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--cobre-2), var(--cobre));
+    color: var(--tinta);
+    font-weight: 700;
+    font-size: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(168,90,40,0.4);
+  }
+  #poi-list .info {
+    flex: 1;
+    min-width: 0;
+  }
+  #poi-list .info strong {
+    display: block;
+    font-size: 13px;
+    color: var(--papel);
+    font-weight: 500;
+  }
+  #poi-list .info small {
+    display: block;
+    font-size: 10.5px;
+    color: var(--papel-2);
+    opacity: 0.7;
+    margin-top: 1px;
+  }
+
+  #panel footer {
+    padding: 14px 18px 16px;
+    border-top: 1px solid rgba(255,210,122,0.1);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .cta-row {
+    display: flex;
+    gap: 8px;
+  }
+  .cta-btn {
+    flex: 1;
+    padding: 10px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border: 1px solid transparent;
+    transition: all 0.2s ease;
+    letter-spacing: 0.02em;
+  }
+  .cta-wa {
+    background: linear-gradient(135deg, #25D366, #128C7E);
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(37,211,102,0.28);
+  }
+  .cta-wa:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(37,211,102,0.42); }
+  .cta-web {
+    background: rgba(255,210,122,0.08);
+    color: var(--papel);
+    border-color: rgba(255,210,122,0.2);
+  }
+  .cta-web:hover { background: rgba(255,210,122,0.16); }
+  .footer-credit {
+    text-align: center;
+    font-size: 10px;
+    color: var(--papel-2);
+    opacity: 0.5;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .footer-credit a { color: var(--cobre-2); text-decoration: none; }
+
+  /* ============ POI MARKERS ============ */
+  .poi-marker {
+    cursor: pointer;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--cobre-2), var(--magma));
+    border: 2.5px solid var(--papel);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--papel);
+    box-shadow:
+      0 0 0 4px rgba(255,180,90,0.18),
+      0 6px 14px rgba(0,0,0,0.5),
+      inset 0 1px 0 rgba(255,255,255,0.3);
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    user-select: none;
+  }
+  .poi-marker:hover {
+    transform: scale(1.15);
+    box-shadow:
+      0 0 0 6px rgba(255,180,90,0.28),
+      0 8px 18px rgba(0,0,0,0.55);
+  }
+  .poi-marker.pulse {
+    animation: markerPulse 2.4s ease-in-out infinite;
+  }
+  @keyframes markerPulse {
+    0%, 100% { box-shadow: 0 0 0 4px rgba(255,180,90,0.18), 0 6px 14px rgba(0,0,0,0.5); }
+    50% { box-shadow: 0 0 0 12px rgba(255,180,90,0.05), 0 6px 14px rgba(0,0,0,0.5); }
+  }
+
+  /* ============ POI CARD (popup) ============ */
+  #poi-card {
+    position: absolute;
+    bottom: 30px;
+    right: 30px;
+    width: 360px;
+    background: rgba(20,12,6,0.92);
+    backdrop-filter: blur(18px) saturate(140%);
+    -webkit-backdrop-filter: blur(18px) saturate(140%);
+    border: 1px solid rgba(255,210,122,0.22);
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+    z-index: 90;
+    transform: translateY(20px);
+    opacity: 0;
+    visibility: hidden;
+    transition: all 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.05);
+  }
+  #poi-card.visible {
+    transform: translateY(0);
+    opacity: 1;
+    visibility: visible;
+  }
+  #poi-card .close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    z-index: 5;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.55);
+    color: var(--papel);
+    border: none;
+    font-size: 20px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    transition: background 0.2s;
+  }
+  #poi-card .close:hover { background: rgba(0,0,0,0.85); }
+  #poi-card .img-wrap {
+    position: relative;
+    width: 100%;
+    height: 200px;
+    overflow: hidden;
+  }
+  #poi-card img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  #poi-card .img-wrap::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 50%, rgba(20,12,6,0.6));
+    pointer-events: none;
+  }
+  #poi-card .num-badge {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 4;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--cobre-2), var(--magma));
+    border: 2px solid var(--papel);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    font-size: 15px;
+    color: var(--papel);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  }
+  #poi-card .body {
+    padding: 16px 18px 18px;
+  }
+  #poi-card h3 {
+    font-family: Georgia, serif;
+    font-weight: 400;
+    font-size: 19px;
+    color: var(--papel);
+    margin-bottom: 8px;
+  }
+  #poi-card p {
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--papel-2);
+    margin-bottom: 12px;
+  }
+  #poi-card .meta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  #poi-card .chip {
+    background: rgba(255,210,122,0.1);
+    border: 1px solid rgba(255,210,122,0.2);
+    color: var(--cobre-2);
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+
+  /* ============ LAYER TOGGLE ============ */
+  #layer-toggle {
+    position: absolute;
+    top: 20px;
+    right: 20px;
+    background: rgba(20,12,6,0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,210,122,0.18);
+    border-radius: 10px;
+    padding: 4px;
+    display: flex;
+    gap: 2px;
+    z-index: 100;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+  }
+  #layer-toggle button {
+    background: transparent;
+    border: none;
+    color: var(--papel-2);
+    padding: 8px 14px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    border-radius: 7px;
+    transition: all 0.18s ease;
+  }
+  #layer-toggle button:hover { color: var(--papel); }
+  #layer-toggle button.active {
+    background: linear-gradient(135deg, var(--cobre-2), var(--cobre));
+    color: var(--tinta);
+  }
+
+  /* ============ ELEVATION CHART ============ */
+  #elevation {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(680px, calc(100vw - 440px));
+    background: rgba(20,12,6,0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,210,122,0.18);
+    border-radius: 12px;
+    padding: 14px 18px 10px;
+    z-index: 90;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.4);
+  }
+  #elevation .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 6px;
+  }
+  #elevation .header h4 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--cobre-2);
+    font-weight: 600;
+  }
+  #elevation .header span {
+    font-size: 10.5px;
+    color: var(--papel-2);
+    opacity: 0.7;
+  }
+  #elev-svg {
+    width: 100%;
+    height: 80px;
+    display: block;
+  }
+
+  /* ============ COMPASS ============ */
+  .maplibregl-ctrl-top-right { top: 80px !important; right: 20px !important; }
+  .maplibregl-ctrl-group {
+    background: rgba(20,12,6,0.78) !important;
+    border: 1px solid rgba(255,210,122,0.18) !important;
+    border-radius: 10px !important;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.4) !important;
+  }
+  .maplibregl-ctrl-group button {
+    background: transparent !important;
+    color: var(--papel) !important;
+  }
+  .maplibregl-ctrl-group button:hover { background: rgba(255,210,122,0.1) !important; }
+  .maplibregl-ctrl-icon {
+    filter: invert(1) sepia(0.4) hue-rotate(-10deg) brightness(1.1) !important;
+  }
+
+  /* ============ TOGGLE PANEL BTN (mobile) ============ */
+  #panel-toggle {
+    display: none;
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    z-index: 110;
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    background: rgba(20,12,6,0.85);
+    border: 1px solid rgba(255,210,122,0.2);
+    color: var(--papel);
+    font-size: 22px;
+    cursor: pointer;
+  }
+
+  /* ============ INTRO BANNER ============ */
+  #intro-banner {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    z-index: 80;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 1.6s ease;
+  }
+  #intro-banner.show { opacity: 1; }
+  #intro-banner.fade { opacity: 0; transition: opacity 2s ease; }
+  #intro-banner h2 {
+    font-family: Georgia, serif;
+    font-weight: 400;
+    font-size: 44px;
+    color: var(--papel);
+    text-shadow: 0 4px 30px rgba(0,0,0,0.9), 0 2px 6px rgba(0,0,0,0.7);
+    letter-spacing: 0.03em;
+    margin-bottom: 8px;
+  }
+  #intro-banner p {
+    font-size: 15px;
+    color: var(--cobre-2);
+    text-shadow: 0 2px 12px rgba(0,0,0,0.9);
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+  }
+
+  /* ============ HINT BUBBLE ============ */
+  #hint {
+    position: absolute;
+    top: 82px;
+    right: 20px;
+    background: linear-gradient(135deg, rgba(168,90,40,0.95), rgba(142,43,32,0.95));
+    color: var(--papel);
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    z-index: 99;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.45), 0 0 0 1px rgba(255,210,122,0.25);
+    opacity: 0;
+    transform: translateY(-6px);
+    transition: opacity 0.5s ease, transform 0.5s ease;
+    pointer-events: none;
+    max-width: 220px;
+  }
+  #hint.show { opacity: 1; transform: translateY(0); }
+  #hint::after {
+    content: '';
+    position: absolute;
+    top: -6px;
+    right: 48px;
+    width: 10px;
+    height: 10px;
+    background: inherit;
+    transform: rotate(45deg);
+  }
+
+  /* ============ KEYBOARD HINT ============ */
+  #kbd-hint {
+    position: absolute;
+    bottom: 120px;
+    right: 20px;
+    background: rgba(20,12,6,0.7);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,210,122,0.15);
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-size: 10.5px;
+    color: var(--papel-2);
+    opacity: 0.7;
+    z-index: 80;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  #kbd-hint kbd {
+    background: rgba(255,210,122,0.12);
+    border: 1px solid rgba(255,210,122,0.2);
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-family: ui-monospace, monospace;
+    color: var(--papel);
+  }
+
+  /* ============ FLY PROGRESS TOAST ============ */
+  #fly-toast {
+    position: absolute;
+    top: 20px;
+    left: 50%;
+    transform: translate(-50%, -20px);
+    background: rgba(20,12,6,0.85);
+    backdrop-filter: blur(16px) saturate(140%);
+    -webkit-backdrop-filter: blur(16px) saturate(140%);
+    border: 1px solid rgba(255,210,122,0.25);
+    border-radius: 999px;
+    padding: 10px 22px;
+    color: var(--papel);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    z-index: 95;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+  }
+  #fly-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  #fly-toast .dots {
+    display: flex;
+    gap: 5px;
+  }
+  #fly-toast .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: rgba(255,210,122,0.25);
+    transition: background 0.3s ease, transform 0.3s ease;
+  }
+  #fly-toast .dot.done { background: var(--cobre-2); }
+  #fly-toast .dot.active {
+    background: var(--glow);
+    transform: scale(1.35);
+    box-shadow: 0 0 10px rgba(255,179,71,0.7);
+  }
+  #fly-toast .step-num { color: var(--cobre-2); }
+  #fly-toast .cancel {
+    background: transparent;
+    border: 1px solid rgba(255,210,122,0.28);
+    color: var(--papel-2);
+    border-radius: 999px;
+    padding: 3px 10px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    transition: all 0.18s ease;
+  }
+  #fly-toast .cancel:hover {
+    background: rgba(255,210,122,0.12);
+    color: var(--papel);
+  }
+
+  /* ============ COMPASS ============ */
+  #compass {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    background: rgba(20,12,6,0.78);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,210,122,0.2);
+    z-index: 90;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+  #compass:hover { transform: scale(1.08); box-shadow: 0 10px 28px rgba(0,0,0,0.55); }
+  #compass .arrow {
+    width: 0;
+    height: 0;
+    border-left: 7px solid transparent;
+    border-right: 7px solid transparent;
+    border-bottom: 20px solid var(--cobre-2);
+    position: relative;
+    transition: transform 0.1s linear;
+    filter: drop-shadow(0 0 4px rgba(255,180,90,0.4));
+  }
+  #compass .arrow::after {
+    content: '';
+    position: absolute;
+    top: 20px;
+    left: -7px;
+    width: 0;
+    height: 0;
+    border-left: 7px solid transparent;
+    border-right: 7px solid transparent;
+    border-top: 20px solid rgba(255,210,122,0.35);
+  }
+  #compass .n {
+    position: absolute;
+    top: -14px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--cobre-2);
+    letter-spacing: 0.1em;
+    background: rgba(20,12,6,0.85);
+    padding: 1px 5px;
+    border-radius: 4px;
+    border: 1px solid rgba(255,210,122,0.2);
+  }
+
+  /* ============ RESPONSIVE ============ */
+  @media (max-width: 800px) {
+    #panel { width: calc(100vw - 40px); max-height: 55vh; }
+    #poi-card { width: calc(100vw - 40px); right: 20px; left: 20px; }
+    #elevation { width: calc(100vw - 40px); bottom: 10px; }
+    #intro-banner h2 { font-size: 28px; }
+    #hint { display: none; }
+    #kbd-hint { display: none; }
+    #compass { width: 42px; height: 42px; bottom: 10px; right: 10px; }
+    #fly-toast { padding: 8px 14px; font-size: 11px; gap: 8px; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- Loading screen -->
+  <div id="loader">
+    <img src="./img/logo-vvt-cream.png" alt="Villa Volcán Tours">
+    <h1>Villa Volcán Tours</h1>
+    <div class="sub">Explorador 3D del Altiplano</div>
+    <div class="progress"></div>
+  </div>
+
+  <!-- Map container -->
+  <div id="map"></div>
+
+  <!-- Intro overlay text -->
+  <div id="intro-banner">
+    <h2>Parque Nacional Lauca</h2>
+    <p>Putre · Parinacota · Lago Chungará</p>
+  </div>
+
+  <!-- Side panel -->
+  <aside id="panel">
+    <header>
+      <img src="./img/logo-vvt-cream.png" alt="VVT">
+      <div class="title">
+        <h1>Villa <em>Volcán</em> Tours</h1>
+        <p>Explorador 3D del Altiplano</p>
+      </div>
+    </header>
+
+    <div class="panel-scroll">
+      <section class="tour-card">
+        <h2>Lauca · Chungará</h2>
+        <p class="desc">El tour insignia. Subimos desde Putre (3.530 m) hasta el lago Chungará (4.517 m), uno de los más altos del mundo, atravesando el Parque Nacional Lauca: vicuñas en libertad, la iglesia colonial de Parinacota, bofedales esmeralda y los volcanes Payachatas — Parinacota y Pomerape — coronando el horizonte a más de 6.300 m.</p>
+
+        <div class="stats">
+          <div><strong>~150 km</strong><span>Distancia</span></div>
+          <div><strong>3.530–4.517 m</strong><span>Altitud</span></div>
+          <div><strong>~9 horas</strong><span>Duración</span></div>
+          <div><strong>Moderada</strong><span>Exigencia</span></div>
+        </div>
+
+        <div class="actions">
+          <button class="btn btn-primary" id="fly-btn">▶ Vuelo panorámico</button>
+          <button class="btn btn-secondary" id="overview-btn">↻ Vista general</button>
+        </div>
+      </section>
+
+      <section class="pois-section">
+        <h3>Paradas del recorrido</h3>
+        <ol id="poi-list"></ol>
+      </section>
+    </div>
+
+    <footer>
+      <div class="cta-row">
+        <a class="cta-btn cta-wa" href="https://wa.me/56900000000?text=Hola%20VVT,%20quiero%20m%C3%A1s%20info%20sobre%20el%20tour%20Lauca-Chungar%C3%A1" target="_blank" rel="noopener">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20.52 3.48A11.77 11.77 0 0 0 12 0C5.37 0 0 5.37 0 12a11.9 11.9 0 0 0 1.64 6L0 24l6.2-1.6A12 12 0 0 0 12 24c6.63 0 12-5.37 12-12 0-3.2-1.25-6.2-3.48-8.52zM12 21.8a9.8 9.8 0 0 1-5-1.37l-.36-.22-3.7.96.98-3.6-.23-.37a9.82 9.82 0 1 1 8.3 4.6zm5.4-7.35c-.3-.15-1.75-.87-2.02-.97-.27-.1-.47-.15-.67.15-.2.3-.77.97-.95 1.17-.17.2-.35.22-.65.07a8.1 8.1 0 0 1-3.9-3.4c-.3-.5.3-.47.85-1.55.1-.2.05-.37-.02-.52-.07-.15-.67-1.62-.92-2.22-.25-.6-.5-.5-.67-.52l-.57-.01c-.2 0-.52.07-.8.37s-1.05 1.02-1.05 2.5 1.07 2.9 1.22 3.1c.15.2 2.1 3.2 5.1 4.5.7.3 1.25.47 1.67.6.7.22 1.33.2 1.83.1.55-.07 1.75-.7 2-1.4.25-.7.25-1.27.17-1.4-.07-.12-.27-.2-.57-.35z"/></svg>
+          WhatsApp
+        </a>
+        <a class="cta-btn cta-web" href="https://villavolcantours.cl" target="_blank" rel="noopener">
+          Reservar tour
+        </a>
+      </div>
+      <div class="footer-credit">villavolcantours.cl · Putre, Chile</div>
+    </footer>
+  </aside>
+
+  <!-- POI card -->
+  <div id="poi-card">
+    <button class="close" aria-label="Cerrar">×</button>
+    <div class="img-wrap">
+      <span class="num-badge" id="card-num">1</span>
+      <img id="card-img" src="" alt="">
+    </div>
+    <div class="body">
+      <h3 id="card-title"></h3>
+      <p id="card-desc"></p>
+      <div class="meta">
+        <span class="chip" id="card-alt"></span>
+        <span class="chip" id="card-coords"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Layer toggle -->
+  <div id="layer-toggle">
+    <button data-layer="satellite" class="active">Satélite</button>
+    <button data-layer="topo">Topográfico</button>
+  </div>
+
+  <!-- Hint bubble (shown after route animates) -->
+  <div id="hint">Haz clic en un pin o pulsa <strong>▶ Vuelo panorámico</strong> para recorrer todo el tour</div>
+
+  <!-- Keyboard hint -->
+  <div id="kbd-hint">
+    <span>Atajos:</span>
+    <kbd>←</kbd><kbd>→</kbd>
+    <span>paradas</span>
+    <kbd>Esc</kbd>
+    <span>cerrar</span>
+  </div>
+
+  <!-- Fly-through progress toast -->
+  <div id="fly-toast">
+    <span>Vuelo panorámico</span>
+    <div class="dots" id="fly-dots"></div>
+    <span class="step-num" id="fly-step">0 / 6</span>
+    <button class="cancel" id="fly-cancel">Detener</button>
+  </div>
+
+  <!-- Compass -->
+  <div id="compass" title="Volver al norte">
+    <span class="n">N</span>
+    <div class="arrow" id="compass-arrow"></div>
+  </div>
+
+  <!-- Elevation profile -->
+  <div id="elevation">
+    <div class="header">
+      <h4>Perfil de altitud</h4>
+      <span id="elev-current">Haz clic en los hitos para explorar</span>
+    </div>
+    <svg id="elev-svg" viewBox="0 0 680 80" preserveAspectRatio="none"></svg>
+  </div>
+
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script>
+  /* ============================================================
+     VILLA VOLCÁN TOURS · Explorador 3D del Altiplano
+     Tour: Parque Nacional Lauca · Lago Chungará
+     ============================================================ */
+
+  // ----- POIs (Points of Interest) -----
+  const POIS = [
+    {
+      id: 1,
+      name: 'Putre',
+      desc: 'Pueblo aymara colonial a 3.530 m. Punto de partida del tour, base ideal para aclimatarse antes de subir.',
+      lng: -69.5589, lat: -18.1955, alt: 3530,
+      img: './img/poi-1-putre.jpg',
+      bearing: -10
+    },
+    {
+      id: 2,
+      name: 'Las Cuevas',
+      desc: 'Pampa altiplánica donde se avistan vicuñas en libertad. Acceso al Parque Nacional Lauca.',
+      lng: -69.4050, lat: -18.2170, alt: 4400,
+      img: './img/poi-2-lascuevas.jpg',
+      bearing: 25
+    },
+    {
+      id: 3,
+      name: 'Pueblo de Parinacota',
+      desc: 'Iglesia colonial blanca y campanario de adobe (siglo XVII), Patrimonio Nacional. Aldea aymara viva entre bofedales.',
+      lng: -69.2722, lat: -18.2047, alt: 4392,
+      img: './img/poi-3-parinacota.jpg',
+      bearing: 60
+    },
+    {
+      id: 4,
+      name: 'Bofedales',
+      desc: 'Humedales altoandinos con manantiales naturales. Llamas, alpacas y aves endémicas en un verde imposible a 4.400 m.',
+      lng: -69.2400, lat: -18.2280, alt: 4420,
+      img: './img/poi-4-bofedales.jpg',
+      bearing: 90
+    },
+    {
+      id: 5,
+      name: 'Volcanes Payachatas',
+      desc: 'Parinacota (6.348 m) y Pomerape (6.282 m): dos estratovolcanes hermanos, casi perfectamente cónicos. La postal del altiplano.',
+      lng: -69.1433, lat: -18.1656, alt: 6348,
+      img: './img/poi-5-payachatas.jpg',
+      bearing: 180
+    },
+    {
+      id: 6,
+      name: 'Lago Chungará',
+      desc: 'Uno de los lagos más altos del mundo, a 4.517 m. Espejo perfecto de los Payachatas. Punto culminante del tour.',
+      lng: -69.1500, lat: -18.2667, alt: 4517,
+      img: './img/poi-6-chungara.jpg',
+      bearing: 0
+    }
+  ];
+
+  // ----- Route geometry (approx Ruta 11-CH polyline) -----
+  const ROUTE_COORDS = [
+    [-69.5589, -18.1955], // Putre
+    [-69.5489, -18.1843],
+    [-69.5200, -18.1850],
+    [-69.4900, -18.1900],
+    [-69.4500, -18.1980],
+    [-69.4200, -18.2080],
+    [-69.4050, -18.2170], // Las Cuevas
+    [-69.3700, -18.2200],
+    [-69.3300, -18.2230],
+    [-69.3050, -18.2280], // Chucuyo
+    [-69.2900, -18.2200],
+    [-69.2722, -18.2047], // Parinacota
+    [-69.2580, -18.2160],
+    [-69.2400, -18.2280], // Bofedales
+    [-69.2200, -18.2400],
+    [-69.2000, -18.2500],
+    [-69.1800, -18.2580],
+    [-69.1600, -18.2640],
+    [-69.1500, -18.2667]  // Chungará
+  ];
+
+  // ----- MapLibre style (raster satellite + raster-DEM terrain + sky) -----
+  const STYLE = {
+    version: 8,
+    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
+    sources: {
+      satellite: {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        maxzoom: 19,
+        attribution: 'Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, USDA, USGS, AeroGRID, IGN'
+      },
+      topo: {
+        type: 'raster',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'],
+        tileSize: 256,
+        maxzoom: 19
+      },
+      hillshade: {
+        type: 'raster-dem',
+        tiles: ['https://elevation-tiles-prod.s3.amazonaws.com/terrarium/{z}/{x}/{y}.png'],
+        encoding: 'terrarium',
+        tileSize: 256,
+        maxzoom: 12
+      }
+    },
+    layers: [
+      {
+        id: 'sky',
+        type: 'background',
+        paint: { 'background-color': '#0c1722' }
+      },
+      {
+        id: 'satellite-layer',
+        type: 'raster',
+        source: 'satellite',
+        paint: { 'raster-opacity': 1 }
+      },
+      {
+        id: 'topo-layer',
+        type: 'raster',
+        source: 'topo',
+        layout: { visibility: 'none' },
+        paint: { 'raster-opacity': 1 }
+      },
+      {
+        id: 'hillshade-layer',
+        type: 'hillshade',
+        source: 'hillshade',
+        layout: { visibility: 'none' },
+        paint: {
+          'hillshade-shadow-color': '#1a0f08',
+          'hillshade-highlight-color': '#fff5e0',
+          'hillshade-exaggeration': 0.5
+        }
+      }
+    ],
+    terrain: { source: 'hillshade', exaggeration: 1.4 },
+    sky: {
+      'sky-color': '#0a1421',
+      'sky-horizon-blend': 0.6,
+      'horizon-color': '#7a4a2a',
+      'horizon-fog-blend': 0.5,
+      'fog-color': '#3d2a1a',
+      'fog-ground-blend': 0.0
+    }
+  };
+
+  // ----- Initialize map -----
+  const map = new maplibregl.Map({
+    container: 'map',
+    style: STYLE,
+    center: [-69.32, -18.23],
+    zoom: 8.4,
+    pitch: 30,
+    bearing: -20,
+    antialias: true,
+    maxPitch: 85,
+    attributionControl: { compact: true }
+  });
+
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+
+  // ----- App state -----
+  let routeAnimationDone = false;
+  let activePoiId = null;
+  const markers = [];
+
+  map.on('load', () => {
+    // Add empty route source — will fill progressively
+    map.addSource('route', {
+      type: 'geojson',
+      data: { type: 'Feature', geometry: { type: 'LineString', coordinates: [] } }
+    });
+
+    // Glow under the line
+    map.addLayer({
+      id: 'route-glow',
+      type: 'line',
+      source: 'route',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#FFB347',
+        'line-width': 14,
+        'line-opacity': 0.35,
+        'line-blur': 10
+      }
+    });
+
+    // Main bright line
+    map.addLayer({
+      id: 'route-line',
+      type: 'line',
+      source: 'route',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: {
+        'line-color': '#FFD27A',
+        'line-width': 3.5,
+        'line-opacity': 1
+      }
+    });
+
+    // Render POI list in panel
+    renderPoiList();
+
+    // Hide loader, start cinematic intro
+    setTimeout(() => {
+      document.getElementById('loader').classList.add('done');
+      startIntro();
+    }, 1100);
+  });
+
+  // ----- Intro: cinematic fly-in -----
+  function startIntro() {
+    // Show banner text
+    const banner = document.getElementById('intro-banner');
+    setTimeout(() => banner.classList.add('show'), 600);
+
+    // Fly from far above to oblique view of altiplano
+    map.flyTo({
+      center: [-69.32, -18.23],
+      zoom: 10.2,
+      pitch: 68,
+      bearing: -22,
+      speed: 0.45,
+      curve: 1.5,
+      essential: true
+    });
+
+    // Fade banner out
+    setTimeout(() => banner.classList.add('fade'), 4200);
+
+    // Animate route after fly-in lands
+    setTimeout(animateRouteDrawing, 5400);
+  }
+
+  // ----- Animate route drawing -----
+  function animateRouteDrawing() {
+    let frame = 0;
+    const totalFrames = 60;
+    const animate = () => {
+      frame++;
+      const progress = frame / totalFrames;
+      const targetIdx = Math.ceil(ROUTE_COORDS.length * progress);
+      const partial = ROUTE_COORDS.slice(0, Math.min(targetIdx + 1, ROUTE_COORDS.length));
+      map.getSource('route').setData({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: partial }
+      });
+      if (frame < totalFrames) {
+        requestAnimationFrame(animate);
+      } else {
+        routeAnimationDone = true;
+        addPoiMarkers();
+        drawElevationProfile();
+        // Show hint after all markers are in
+        setTimeout(() => {
+          const hint = document.getElementById('hint');
+          hint.classList.add('show');
+          setTimeout(() => hint.classList.remove('show'), 6500);
+        }, POIS.length * 220 + 500);
+      }
+    };
+    requestAnimationFrame(animate);
+  }
+
+  // ----- Add POI markers (with stagger) -----
+  function addPoiMarkers() {
+    POIS.forEach((p, i) => {
+      setTimeout(() => {
+        const el = document.createElement('div');
+        el.className = 'poi-marker';
+        el.textContent = p.id;
+        el.addEventListener('click', (e) => {
+          e.stopPropagation();
+          focusPoi(p);
+        });
+        const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+          .setLngLat([p.lng, p.lat])
+          .addTo(map);
+        markers.push({ id: p.id, marker, element: el });
+      }, i * 220);
+    });
+  }
+
+  // ----- POI list rendering -----
+  function renderPoiList() {
+    const ol = document.getElementById('poi-list');
+    ol.innerHTML = '';
+    POIS.forEach(p => {
+      const li = document.createElement('li');
+      li.dataset.id = p.id;
+      li.innerHTML = `
+        <span class="num">${p.id}</span>
+        <div class="info">
+          <strong>${p.name}</strong>
+          <small>${p.alt.toLocaleString('es-CL')} m s.n.m.</small>
+        </div>
+      `;
+      li.addEventListener('click', () => focusPoi(p));
+      ol.appendChild(li);
+    });
+  }
+
+  // ----- Focus on a POI -----
+  function focusPoi(p) {
+    activePoiId = p.id;
+    document.querySelectorAll('#poi-list li').forEach(li => {
+      li.classList.toggle('active', +li.dataset.id === p.id);
+    });
+    markers.forEach(m => m.element.classList.toggle('pulse', m.id === p.id));
+    highlightElevationPoi(p.id);
+
+    map.flyTo({
+      center: [p.lng, p.lat],
+      zoom: p.id === 5 ? 12.2 : 13.4,
+      pitch: 72,
+      bearing: p.bearing,
+      speed: 0.7,
+      curve: 1.4,
+      essential: true
+    });
+
+    // Update elevation chart label with this POI's altitude
+    const ec = document.getElementById('elev-current');
+    if (ec) ec.textContent = `${p.name} · ${p.alt.toLocaleString('es-CL')} m s.n.m.`;
+
+    showPoiCard(p);
+  }
+
+  function highlightElevationPoi(id) {
+    const svg = document.getElementById('elev-svg');
+    if (!svg) return;
+    svg.querySelectorAll('circle[data-poi]').forEach(c => {
+      const isActive = id !== null && +c.dataset.poi === id;
+      c.setAttribute('r', isActive ? '6.5' : '4.5');
+      c.setAttribute('fill', isActive ? '#FFB347' : '#1A110A');
+      c.style.filter = isActive ? 'drop-shadow(0 0 6px rgba(255,179,71,0.9))' : 'none';
+    });
+  }
+
+  // ----- POI card popup -----
+  function showPoiCard(p) {
+    const card = document.getElementById('poi-card');
+    document.getElementById('card-num').textContent = p.id;
+    document.getElementById('card-img').src = p.img;
+    document.getElementById('card-img').alt = p.name;
+    document.getElementById('card-title').textContent = p.name;
+    document.getElementById('card-desc').textContent = p.desc;
+    document.getElementById('card-alt').textContent = p.alt.toLocaleString('es-CL') + ' m s.n.m.';
+    document.getElementById('card-coords').textContent = p.lat.toFixed(4) + '°S, ' + Math.abs(p.lng).toFixed(4) + '°O';
+    card.classList.add('visible');
+  }
+
+  function resetSelection() {
+    document.getElementById('poi-card').classList.remove('visible');
+    document.querySelectorAll('#poi-list li').forEach(li => li.classList.remove('active'));
+    markers.forEach(m => m.element.classList.remove('pulse'));
+    activePoiId = null;
+    highlightElevationPoi(null);
+    const ec = document.getElementById('elev-current');
+    if (ec) ec.textContent = 'Haz clic en los hitos para explorar';
+  }
+
+  document.querySelector('#poi-card .close').addEventListener('click', resetSelection);
+
+  // ----- Vista general -----
+  document.getElementById('overview-btn').addEventListener('click', () => {
+    if (flying) stopFlythrough();
+    resetSelection();
+    map.flyTo({
+      center: [-69.32, -18.23],
+      zoom: 10.2,
+      pitch: 68,
+      bearing: -22,
+      speed: 0.7,
+      curve: 1.4
+    });
+  });
+
+  // ----- Vuelo panorámico (cinematic flythrough) -----
+  let flying = false;
+  let flyTimer = null;
+  const flyBtn = document.getElementById('fly-btn');
+  const flyToast = document.getElementById('fly-toast');
+  const flyDots = document.getElementById('fly-dots');
+  const flyStepEl = document.getElementById('fly-step');
+  const flyCancel = document.getElementById('fly-cancel');
+
+  // Build dots once
+  for (let i = 0; i < POIS.length; i++) {
+    const d = document.createElement('span');
+    d.className = 'dot';
+    d.dataset.i = i;
+    flyDots.appendChild(d);
+  }
+  const dotEls = flyDots.querySelectorAll('.dot');
+
+  function updateFlyProgress(current) {
+    flyStepEl.textContent = `${current} / ${POIS.length}`;
+    dotEls.forEach((d, i) => {
+      d.classList.remove('active', 'done');
+      if (i < current - 1) d.classList.add('done');
+      else if (i === current - 1) d.classList.add('active');
+    });
+  }
+
+  function stopFlythrough() {
+    if (!flying) return;
+    flying = false;
+    if (flyTimer) { clearTimeout(flyTimer); flyTimer = null; }
+    flyBtn.disabled = false;
+    flyBtn.textContent = '▶ Vuelo panorámico';
+    flyToast.classList.remove('show');
+  }
+
+  flyCancel.addEventListener('click', stopFlythrough);
+
+  flyBtn.addEventListener('click', () => {
+    if (flying) { stopFlythrough(); return; }
+    flying = true;
+    flyBtn.disabled = true;
+    flyBtn.textContent = '✈ Volando...';
+    flyToast.classList.add('show');
+
+    let i = 0;
+    const stepDuration = 3000;
+    const flyStep = () => {
+      if (!flying) return;
+      if (i >= POIS.length) {
+        // End: return to overview
+        flyToast.classList.remove('show');
+        flying = false;
+        flyBtn.disabled = false;
+        flyBtn.textContent = '▶ Vuelo panorámico';
+        setTimeout(() => {
+          if (!flying) {
+            map.flyTo({ center: [-69.32, -18.23], zoom: 10.2, pitch: 68, bearing: -22, speed: 0.6, curve: 1.4 });
+          }
+        }, 800);
+        return;
+      }
+      updateFlyProgress(i + 1);
+      focusPoi(POIS[i]);
+      i++;
+      flyTimer = setTimeout(flyStep, stepDuration);
+    };
+    flyStep();
+  });
+
+  // ----- Layer toggle -----
+  document.querySelectorAll('#layer-toggle button').forEach(btn => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('#layer-toggle button').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      const layer = btn.dataset.layer;
+      if (layer === 'satellite') {
+        map.setLayoutProperty('satellite-layer', 'visibility', 'visible');
+        map.setLayoutProperty('topo-layer', 'visibility', 'none');
+        map.setLayoutProperty('hillshade-layer', 'visibility', 'none');
+      } else {
+        map.setLayoutProperty('satellite-layer', 'visibility', 'none');
+        map.setLayoutProperty('topo-layer', 'visibility', 'visible');
+        map.setLayoutProperty('hillshade-layer', 'visibility', 'visible');
+      }
+    });
+  });
+
+  // ----- Keyboard navigation -----
+  document.addEventListener('keydown', (e) => {
+    if (!routeAnimationDone) return;
+    if (e.key === 'Escape') {
+      if (flying) { stopFlythrough(); return; }
+      resetSelection();
+      return;
+    }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      if (flying) return;
+      e.preventDefault();
+      const dir = e.key === 'ArrowRight' ? 1 : -1;
+      let nextId;
+      if (activePoiId == null) {
+        nextId = dir === 1 ? 1 : POIS.length;
+      } else {
+        nextId = ((activePoiId - 1 + dir + POIS.length) % POIS.length) + 1;
+      }
+      const p = POIS.find(x => x.id === nextId);
+      if (p) focusPoi(p);
+    }
+  });
+
+  // ----- Compass: click to reset bearing to north -----
+  const compassEl = document.getElementById('compass');
+  const compassArrow = document.getElementById('compass-arrow');
+  compassEl.addEventListener('click', () => {
+    map.easeTo({ bearing: 0, pitch: map.getPitch(), duration: 900 });
+  });
+  map.on('rotate', () => {
+    compassArrow.style.transform = `rotate(${-map.getBearing()}deg)`;
+  });
+  map.on('move', () => {
+    compassArrow.style.transform = `rotate(${-map.getBearing()}deg)`;
+  });
+
+  // ----- Image fallback handling -----
+  document.getElementById('card-img').addEventListener('error', function() {
+    this.style.display = 'none';
+  });
+  document.getElementById('card-img').addEventListener('load', function() {
+    this.style.display = 'block';
+  });
+
+  // ----- Elevation profile (SVG) -----
+  function drawElevationProfile() {
+    // Build elevation array by interpolating POI altitudes along route
+    // Compute cumulative distance for each route vertex
+    const haversine = (a, b) => {
+      const R = 6371000;
+      const toRad = d => d * Math.PI / 180;
+      const dLat = toRad(b[1] - a[1]);
+      const dLng = toRad(b[0] - a[0]);
+      const lat1 = toRad(a[1]);
+      const lat2 = toRad(b[1]);
+      const x = Math.sin(dLat/2)**2 + Math.sin(dLng/2)**2 * Math.cos(lat1) * Math.cos(lat2);
+      return 2 * R * Math.asin(Math.sqrt(x));
+    };
+
+    let totalDist = 0;
+    const distances = [0];
+    for (let i = 1; i < ROUTE_COORDS.length; i++) {
+      totalDist += haversine(ROUTE_COORDS[i-1], ROUTE_COORDS[i]);
+      distances.push(totalDist);
+    }
+
+    // Find nearest POI for each vertex (simplified) — use altitude based on POI proximity
+    const findNearestPoi = (coord) => {
+      let best = POIS[0], bestD = Infinity;
+      POIS.forEach(p => {
+        const d = haversine([p.lng, p.lat], coord);
+        if (d < bestD) { bestD = d; best = p; }
+      });
+      return { poi: best, dist: bestD };
+    };
+
+    // Manual elevation samples (more realistic profile) keyed by distance fraction
+    // Putre 3530 → climb to 4400 over Las Cuevas → plateau Parinacota 4392 → bofedales 4420 → climb mirador 4700 → drop to Chungará 4517
+    const elevationKnots = [
+      { d: 0,    e: 3530 }, // Putre
+      { d: 0.18, e: 3950 },
+      { d: 0.30, e: 4400 }, // Las Cuevas
+      { d: 0.42, e: 4380 },
+      { d: 0.55, e: 4392 }, // Parinacota
+      { d: 0.62, e: 4420 }, // Bofedales
+      { d: 0.78, e: 4650 }, // mirador alto
+      { d: 0.92, e: 4580 },
+      { d: 1.0,  e: 4517 }  // Chungará
+    ];
+
+    const elevations = ROUTE_COORDS.map((c, i) => {
+      const frac = totalDist > 0 ? distances[i] / totalDist : 0;
+      // linear interpolate between knots
+      let prev = elevationKnots[0], next = elevationKnots[elevationKnots.length-1];
+      for (let k = 0; k < elevationKnots.length - 1; k++) {
+        if (frac >= elevationKnots[k].d && frac <= elevationKnots[k+1].d) {
+          prev = elevationKnots[k];
+          next = elevationKnots[k+1];
+          break;
+        }
+      }
+      const t = (frac - prev.d) / Math.max(0.0001, (next.d - prev.d));
+      return prev.e + (next.e - prev.e) * t;
+    });
+
+    // Render SVG
+    const svg = document.getElementById('elev-svg');
+    const W = 680, H = 80;
+    const minE = 3400, maxE = 4750;
+    const xScale = i => (i / (ROUTE_COORDS.length - 1)) * W;
+    const yScale = e => H - ((e - minE) / (maxE - minE)) * (H - 12) - 4;
+
+    let pathD = `M 0 ${H} L ${xScale(0)} ${yScale(elevations[0])}`;
+    for (let i = 1; i < elevations.length; i++) {
+      pathD += ` L ${xScale(i)} ${yScale(elevations[i])}`;
+    }
+    pathD += ` L ${W} ${H} Z`;
+
+    let strokeD = `M ${xScale(0)} ${yScale(elevations[0])}`;
+    for (let i = 1; i < elevations.length; i++) {
+      strokeD += ` L ${xScale(i)} ${yScale(elevations[i])}`;
+    }
+
+    // POI markers on chart
+    const poiDots = POIS.map(p => {
+      // find closest route vertex to POI
+      let best = 0, bestD = Infinity;
+      ROUTE_COORDS.forEach((c, idx) => {
+        const dx = c[0] - p.lng, dy = c[1] - p.lat;
+        const d = dx*dx + dy*dy;
+        if (d < bestD) { bestD = d; best = idx; }
+      });
+      return { id: p.id, x: xScale(best), y: yScale(elevations[best]) };
+    });
+
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="elevFill" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#FFB347" stop-opacity="0.55"/>
+          <stop offset="100%" stop-color="#8E2B20" stop-opacity="0.05"/>
+        </linearGradient>
+      </defs>
+      <path d="${pathD}" fill="url(#elevFill)" />
+      <path d="${strokeD}" fill="none" stroke="#FFD27A" stroke-width="2" stroke-linejoin="round" />
+      ${poiDots.map(d => `
+        <circle cx="${d.x}" cy="${d.y}" r="4.5" fill="#1A110A" stroke="#FFD27A" stroke-width="2" data-poi="${d.id}" style="cursor:pointer;transition:all 0.3s ease;" />
+        <text x="${d.x}" y="${d.y - 9}" text-anchor="middle" font-size="9" fill="#F4ECDC" font-weight="700" style="pointer-events:none;">${d.id}</text>
+      `).join('')}
+      <text x="4" y="14" font-size="9" fill="#A85A28" font-weight="600">4.700 m</text>
+      <text x="4" y="${H - 4}" font-size="9" fill="#A85A28" font-weight="600">3.400 m</text>
+      <text x="${W - 4}" y="${H - 4}" text-anchor="end" font-size="9" fill="#A85A28" font-weight="600">~150 km</text>
+    `;
+  }
+
+  // ----- Click on map dismisses POI card -----
+  map.on('click', () => {
+    const card = document.getElementById('poi-card');
+    if (card.classList.contains('visible')) {
+      card.classList.remove('visible');
+      document.querySelectorAll('#poi-list li').forEach(li => li.classList.remove('active'));
+      markers.forEach(m => m.element.classList.remove('pulse'));
+      activePoiId = null;
+      highlightElevationPoi(null);
+      const ec = document.getElementById('elev-current');
+      if (ec) ec.textContent = 'Haz clic en los hitos para explorar';
+    }
+  });
+
+  // ----- Click on elevation chart dots -----
+  document.getElementById('elev-svg').addEventListener('click', (e) => {
+    const c = e.target.closest('circle[data-poi]');
+    if (!c) return;
+    const id = +c.dataset.poi;
+    const p = POIS.find(x => x.id === id);
+    if (p) focusPoi(p);
+  });
+
+  // ----- Initial compass rotation (before any movement) -----
+  compassArrow.style.transform = `rotate(${-map.getBearing()}deg)`;
+  </script>
+</body>
+</html>
